@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>999 急救即時紀錄與品管系統 v3.3｜曾妍鳳 專科護理師（版權所有・禁止轉用）</title>
+<title>999 急救即時紀錄與品管系統 v3.5｜曾妍鳳 專科護理師（版權所有・禁止轉用）</title>
 <meta name="theme-color" content="#102f4a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -167,13 +167,26 @@ button:disabled{opacity:.36;cursor:not-allowed}
 
 .sub-drawer{display:none;background:#f1f6fa;border:1px solid #bfd6ea;border-radius:8px;padding:8px 10px;margin-top:6px}
 
-/* ==================== 中欄：心律判讀 ＋ 緊急處置 ＋ 精簡給藥 ==================== */
+/* ==================== 中欄：心律判讀 ＋ 建議電擊警示 ＋ 緊急處置 ＋ 精簡 7 藥 ==================== */
 .rhythm-panel{background:#f8fafc;border:2px solid #d5e2ec;border-radius:11px;padding:10px 11px;transition:.2s}
 .rhythm-panel.check-due{background:#fff8eb;border:2.5px solid #f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.18)}
 .rhythm-panel.check-overtime{background:#fef2f2;border:2.5px solid #dc2626;animation:pulseDanger .8s infinite alternate}
 .check-banner{display:none;justify-content:space-between;align-items:center;background:#fef3c7;color:#92400e;padding:6px 10px;border-radius:7px;margin-bottom:6px;font-weight:800;font-size:13.5px}
 .rhythm-panel.check-due .check-banner{display:flex}
 .rhythm-panel.check-overtime .check-banner{display:flex;background:#fee2e2;color:#b91c1c}
+
+.shock-advisory{
+  display:none;align-items:center;justify-content:space-between;gap:8px;
+  background:#fee2e2;color:#991b1b;border:2px solid #dc2626;
+  padding:7px 11px;border-radius:8px;margin-bottom:7px;font-weight:900;font-size:13.5px;
+  animation:pulseDanger .75s infinite alternate
+}
+.shock-advisory.show{display:flex}
+.btn-defib-recommend{
+  box-shadow:0 0 0 3px #fca5a5, 0 0 16px rgba(220,38,38,.7)!important;
+  animation:pulseDanger .75s infinite alternate!important;
+}
+
 .rhythm-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .r-btn{min-height:54px;flex-direction:column;padding:5px 2px;border-radius:8px}
 .r-btn b{font-size:15px}.r-btn small{font-size:11px;opacity:.88}
@@ -324,7 +337,7 @@ button:disabled{opacity:.36;cursor:not-allowed}
         </div>
       </div>
       <div class="pacing-bot">
-        <span id="cycleHint">點擊上方藍色「▶ 開始 CPCR」啟動計時</span>
+        <span id="cycleHint">點擊上方藍色「開始 CPCR」啟動計時</span>
         <button type="button" class="tag-btn" style="padding:3px 8px;font-size:11.5px;background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.3)" onclick="resetAll()">↻ 全部重置</button>
       </div>
     </div>
@@ -378,12 +391,16 @@ button:disabled{opacity:.36;cursor:not-allowed}
     </div>
   </div>
 
-  <!-- 【中欄】心律判讀 ＋ 緊急處置與氣道 ＋ 精簡 7 藥 -->
+  <!-- 【中欄】心律判讀 ＋ 建議電擊提示 ＋ 緊急處置與氣道 ＋ 精簡 7 藥 -->
   <div class="col-pane">
     <div class="rhythm-panel" id="rhythmPanel">
       <div class="check-banner" id="checkBanner">
         <span>⚠ 2分鐘到！停止按壓評估心律</span>
         <span style="font-size:15px" id="pauseTimerDisplay">中斷 00:00</span>
+      </div>
+      <div class="shock-advisory" id="shockAdvisory">
+        <span>⚡ 可電擊心律 (VF/pVT)！建議立即充電與去顫</span>
+        <button type="button" class="danger" style="padding:4px 10px;font-size:12.5px;border-radius:6px;white-space:nowrap" onclick="recordDefib()">立即電擊</button>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">
         <strong style="font-size:14.5px;color:var(--navy)">❤ 心律判讀（單擊即記）</strong>
@@ -402,7 +419,7 @@ button:disabled{opacity:.36;cursor:not-allowed}
     <div class="card">
       <div class="card-title"><span class="card-title-left">🚨 緊急處置與氣道管理</span></div>
       <div class="action-grid">
-        <button type="button" class="danger act-btn" onclick="recordDefib()">
+        <button type="button" class="danger act-btn" id="defibBtn" onclick="recordDefib()">
           <b>⚡ Defibrillation</b><small>電擊去顫 (單擊即記)</small>
         </button>
         <button type="button" class="primary act-btn btn-lucas" id="lucasBtn" onclick="recordLucas()">
@@ -594,10 +611,10 @@ const RHYTHMS = {
 let state = {
   started: false, running: false, rosced: false, endReason: null,
   startTs: null, cycleStartTs: null, elapsed: 0, cycle: 0,
-  initialRhythm: null, currentRhythm: null,
+  initialRhythm: null, currentRhythm: null, shockRecommended: false,
   waitingRhythm: false, pauseStartTs: null, pauseElapsed: 0, rhythmCheckedForCycle: false,
   manualPaused: false, manualPauseStartTs: null, manualPauseElapsed: 0, manualPausedTotalMsInCycle: 0,
-  epiCount: 0, lastEpiTs: null, epiIntervalMin: 3, epiLock: false,
+  epiCount: 0, lastEpiTs: null, epiIntervalMin: 3, epiLock: false, lastEpiBeepSec: null,
   drugRoute: "IV", noteStyle: "list",
   lucasActive: false, soundOn: true, testMode: false, lastBeepSec: -1,
   rightView: "chrono", events: []
@@ -609,9 +626,10 @@ const fmtSec = s => { s = Math.max(0, Math.floor(s)); return `${pad(Math.floor(s
 const nowClock = () => new Date().toLocaleTimeString("zh-TW", { hour12: false });
 const cycleDur = () => state.testMode ? 10 : 120;
 
+/* 完整清除 Emoji 與幾何／控制符號（包含 ⏸ U+23F8、▶ U+25B6、■ U+25A0 等） */
 function stripEmojiForHIS(str) {
   return String(str || "")
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -631,13 +649,14 @@ function setNoteStyle(style) {
   document.getElementById("ns-para").classList.toggle("active", style === "para");
 }
 
-function playBeep(freq = 920, dur = 0.22, vol = 0.85) {
+/* 擴充 playBeep，支援指定波形 (sine / triangle / square) 區分不同提示音 */
+function playBeep(freq = 920, dur = 0.22, vol = 0.85, type = "triangle") {
   if (!state.soundOn) return;
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
     const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-    osc.type = "triangle";
+    osc.type = type;
     osc.frequency.value = freq;
     gain.gain.setValueAtTime(vol, audioCtx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
@@ -651,7 +670,7 @@ function toggleSound() {
   const b = document.getElementById("soundBtn");
   b.textContent = state.soundOn ? "🔔 提示音 ON" : "🔕 提示音 OFF";
   b.classList.toggle("on", state.soundOn);
-  if (state.soundOn) playBeep(960, 0.22, 0.85);
+  if (state.soundOn) playBeep(960, 0.22, 0.85, "triangle");
 }
 
 function toggleTestMode() {
@@ -711,7 +730,7 @@ function undoEvent(id) {
 
 function startCPR() {
   if (state.started) return;
-  if (state.soundOn) playBeep(880, 0.12, 0.5);
+  if (state.soundOn) playBeep(880, 0.12, 0.5, "sine");
 
   const now = Date.now();
   state.started = true; state.running = true; state.cycle = 1;
@@ -731,7 +750,7 @@ function toggleManualPause() {
     state.manualPaused = true;
     state.manualPauseStartTs = now;
     state.manualPauseElapsed = 0;
-    addEvent(`⏸ 暫停壓胸（Cycle ${state.cycle} 期間中斷）`, "MANUAL_PAUSE_START");
+    addEvent(`暫停壓胸（Cycle ${state.cycle} 期間中斷）`, "MANUAL_PAUSE_START");
   } else {
     const pauseMs = now - state.manualPauseStartTs;
     const pauseSec = Math.max(1, Math.round(pauseMs / 1000));
@@ -739,7 +758,7 @@ function toggleManualPause() {
     state.manualPaused = false;
     state.manualPauseStartTs = null;
     state.manualPauseElapsed = 0;
-    addEvent(`▶ 恢復壓胸（Cycle ${state.cycle} 臨時中斷 ${pauseSec}s）`, "MANUAL_PAUSE_END", {
+    addEvent(`恢復壓胸（Cycle ${state.cycle} 臨時中斷 ${pauseSec}s）`, "MANUAL_PAUSE_END", {
       cycle: state.cycle,
       pauseSeconds: pauseSec,
       pauseType: "manual",
@@ -770,13 +789,14 @@ function onTick() {
   updateTimers();
 }
 
+/* 2 分鐘時間到：高頻三角波雙響長音（停止壓胸評估心律） */
 function enterRhythmCheck() {
   state.waitingRhythm = true;
   state.pauseStartTs = Date.now();
   state.pauseElapsed = 0;
   state.rhythmCheckedForCycle = false;
-  playBeep(1150, 0.28, 0.9);
-  setTimeout(() => playBeep(1350, 0.35, 0.9), 260);
+  playBeep(1150, 0.28, 0.9, "triangle");
+  setTimeout(() => playBeep(1350, 0.38, 0.95, "triangle"), 260);
 
   const lucasNote = state.lucasActive ? " (LUCAS 自動暫停評估心律)" : "";
   addEvent(`CPCR Cycle ${state.cycle} 完成，停止按壓評估心律${lucasNote}`, "CYCLE_END");
@@ -787,15 +807,23 @@ function handleRhythmClick(key) {
   if (state.rosced || state.endReason) return;
   const r = RHYTHMS[key];
   state.currentRhythm = key;
+  const isShockable = (key === "VF" || key === "pVT");
+  state.shockRecommended = isShockable;
 
+  if (isShockable && state.soundOn) {
+    playBeep(1320, 0.16, 0.85, "triangle");
+    setTimeout(() => playBeep(1560, 0.22, 0.85, "triangle"), 180);
+  }
+
+  const shockTip = isShockable ? " — 建議電擊" : "";
   if (!state.started) {
     state.initialRhythm = key;
-    addEvent(`初始心律：${r.label} (${r.zh})`, "RHYTHM", { rhythm: key });
+    addEvent(`初始心律：${r.label} (${r.zh})${shockTip}`, "RHYTHM", { rhythm: key, shockable: isShockable });
   } else if (state.waitingRhythm) {
     state.rhythmCheckedForCycle = true;
-    addEvent(`心律評估 (Cycle ${state.cycle})：${r.label} (${r.zh})`, "RHYTHM", { rhythm: key, pauseSec: state.pauseElapsed });
+    addEvent(`心律評估 (Cycle ${state.cycle})：${r.label} (${r.zh})${shockTip}`, "RHYTHM", { rhythm: key, pauseSec: state.pauseElapsed, shockable: isShockable });
   } else {
-    addEvent(`心律變更：${r.label} (${r.zh})`, "RHYTHM", { rhythm: key });
+    addEvent(`心律變更：${r.label} (${r.zh})${shockTip}`, "RHYTHM", { rhythm: key, shockable: isShockable });
   }
   updateUI();
 }
@@ -826,6 +854,7 @@ function startNextCycle() {
 function recordDefib() {
   if (!state.started || state.rosced || state.endReason) return;
   const count = state.events.filter(e => e.details?.action === "DEFIB").length + 1;
+  state.shockRecommended = false;
   addEvent(`⚡ Defibrillation 電擊第 ${count} 次`, "ACTION", { action: "DEFIB" });
   updateUI();
 }
@@ -868,6 +897,7 @@ function recordETCO2() {
 
 function setEpiInterval(m) {
   state.epiIntervalMin = m;
+  state.lastEpiBeepSec = null;
   [3, 4, 5].forEach(x => document.getElementById("int" + x).classList.toggle("active", x === m));
   updateTimers();
 }
@@ -877,6 +907,7 @@ function recordEpinephrine() {
   state.epiLock = true;
   state.epiCount++;
   state.lastEpiTs = Date.now();
+  state.lastEpiBeepSec = null;
   const rt = state.drugRoute;
   addEvent(`💉 Epinephrine 第 ${state.epiCount} 劑 (1 mg ${rt})`, "MED", { med: "Epinephrine", dose: "1 mg", route: rt, count: state.epiCount });
   updateUI();
@@ -913,7 +944,7 @@ function finalizeOpenManualPauseIfNeeded() {
     const pauseSec = Math.max(1, Math.round((Date.now() - state.manualPauseStartTs) / 1000));
     state.manualPaused = false;
     state.manualPauseStartTs = null;
-    addEvent(`▶ 結束臨時中斷（中斷 ${pauseSec}s）`, "MANUAL_PAUSE_END", {
+    addEvent(`結束臨時中斷（中斷 ${pauseSec}s）`, "MANUAL_PAUSE_END", {
       cycle: state.cycle,
       pauseSeconds: pauseSec,
       pauseType: "manual",
@@ -925,7 +956,7 @@ function finalizeOpenManualPauseIfNeeded() {
 function recordROSC() {
   if (!state.started || state.rosced || state.endReason) return;
   finalizeOpenManualPauseIfNeeded();
-  state.rosced = true; state.running = false;
+  state.rosced = true; state.running = false; state.shockRecommended = false;
   clearInterval(ticker);
   addEvent("❤ ROSC（恢復自發性循環）", "OUTCOME");
   setRightView("qi");
@@ -938,9 +969,9 @@ function toggleEndPanel() {
 }
 function confirmEndCPR(reason) {
   finalizeOpenManualPauseIfNeeded();
-  state.endReason = reason; state.running = false;
+  state.endReason = reason; state.running = false; state.shockRecommended = false;
   clearInterval(ticker);
-  addEvent(`■ 結束 CPCR（原因：${reason}）`, "OUTCOME");
+  addEvent(`結束 CPCR（原因：${reason}）`, "OUTCOME");
   document.getElementById("endDrawer").style.display = "none";
   setRightView("qi");
   updateUI();
@@ -953,10 +984,10 @@ function resetAll() {
   state = {
     started: false, running: false, rosced: false, endReason: null,
     startTs: null, cycleStartTs: null, elapsed: 0, cycle: 0,
-    initialRhythm: null, currentRhythm: null,
+    initialRhythm: null, currentRhythm: null, shockRecommended: false,
     waitingRhythm: false, pauseStartTs: null, pauseElapsed: 0, rhythmCheckedForCycle: false,
     manualPaused: false, manualPauseStartTs: null, manualPauseElapsed: 0, manualPausedTotalMsInCycle: 0,
-    epiCount: 0, lastEpiTs: null, epiIntervalMin: 3, epiLock: false,
+    epiCount: 0, lastEpiTs: null, epiIntervalMin: 3, epiLock: false, lastEpiBeepSec: null,
     drugRoute: "IV", noteStyle: "list",
     lucasActive: false, soundOn: keepSound, testMode: keepTest, lastBeepSec: -1,
     rightView: "chrono", events: []
@@ -993,17 +1024,17 @@ function updateTimers() {
     rp.classList.toggle("check-due", state.pauseElapsed <= 10);
   } else if (state.manualPaused) {
     cprBox.classList.add("manual-paused");
-    document.getElementById("cprSubStatus").textContent = `⏸ 臨時中斷 ${fmtSec(state.manualPauseElapsed)}`;
-    document.getElementById("cycleHint").textContent = `🚨 按壓已暫停 ${state.manualPauseElapsed} 秒！處置完成請按「▶ 恢復壓胸」`;
+    document.getElementById("cprSubStatus").textContent = `臨時中斷 ${fmtSec(state.manualPauseElapsed)}`;
+    document.getElementById("cycleHint").textContent = `🚨 按壓已暫停 ${state.manualPauseElapsed} 秒！處置完成請按「恢復壓胸」`;
   } else if (state.running && remain <= 10 && remain > 0) {
     cprBox.classList.add("warning10");
     document.getElementById("cprSubStatus").textContent = "倒數警示";
     document.getElementById("cycleHint").textContent = `🔔 剩餘 ${remain} 秒！準備換手與評估心律`;
     if (state.lastBeepSec !== remain) {
       state.lastBeepSec = remain;
-      const pitch = remain <= 3 ? 1050 : 820;
-      const duration = remain <= 3 ? 0.22 : 0.16;
-      playBeep(pitch, duration, 0.85);
+      const pitch = remain <= 3 ? 620 : 520;
+      const duration = remain <= 3 ? 0.14 : 0.10;
+      playBeep(pitch, duration, 0.72, "sine");
     }
   } else if (state.running) {
     document.getElementById("cprSubStatus").textContent = "按壓計時中";
@@ -1012,6 +1043,7 @@ function updateTimers() {
     document.getElementById("cprSubStatus").textContent = state.started ? "已結束" : "等待啟動";
   }
 
+  /* Epinephrine 倒數 10 秒逐秒提示音 + 時間到雙響提醒 */
   const epiBox = document.getElementById("epiBox");
   epiBox.className = "pacing-box epi-box";
   if (state.epiCount === 0 || !state.lastEpiTs || !state.running) {
@@ -1029,10 +1061,22 @@ function updateTimers() {
       epiBox.classList.add("warning10");
       document.getElementById("epiClock").textContent = fmtSec(eRemain);
       document.getElementById("epiHint").textContent = `🔔 倒數 ${eRemain} 秒！請預備抽取 Epinephrine`;
+      if (state.lastEpiBeepSec !== eRemain) {
+        state.lastEpiBeepSec = eRemain;
+        const epiPitch = eRemain <= 3 ? 880 : 720;
+        const epiDur = eRemain <= 3 ? 0.16 : 0.12;
+        playBeep(epiPitch, epiDur, 0.80, "triangle");
+      }
     } else {
       epiBox.classList.add("due");
       document.getElementById("epiClock").textContent = `+${fmtSec(Math.abs(eRemain))}`;
       document.getElementById("epiHint").textContent = `🚨 給藥時間到！請給予第 ${state.epiCount + 1} 劑`;
+      const overSec = Math.abs(eRemain);
+      if ((overSec === 0 || overSec % 30 === 0) && state.lastEpiBeepSec !== eRemain) {
+        state.lastEpiBeepSec = eRemain;
+        playBeep(1280, 0.22, 0.9, "triangle");
+        setTimeout(() => playBeep(1480, 0.28, 0.9, "triangle"), 240);
+      }
     }
   }
 }
@@ -1056,7 +1100,6 @@ function setRightView(v) {
   }
 }
 
-/* Real Time 放在最前面，經過時間（+00:13）放在事件名稱後方 */
 function renderTimeline() {
   const box = document.getElementById("timelineContainer");
   document.getElementById("eventCount").textContent = state.events.length;
@@ -1097,7 +1140,7 @@ function updateUI() {
   const ended = state.rosced || !!state.endReason;
   const pill = document.getElementById("hudStatusPill");
   pill.className = "hud-pill " + (ended ? "status-end" : (state.waitingRhythm || state.manualPaused) ? "status-warn" : state.running ? "status-active" : "");
-  document.getElementById("hudStatus").textContent = state.rosced ? "❤ ROSC" : state.endReason ? "■ 已結束" : state.waitingRhythm ? "⚠ 評估心律" : state.manualPaused ? "⏸ 暫停壓胸" : state.running ? "● 急救中" : "○ 待命";
+  document.getElementById("hudStatus").textContent = state.rosced ? "❤ ROSC" : state.endReason ? "已結束" : state.waitingRhythm ? "⚠ 評估心律" : state.manualPaused ? "暫停壓胸" : state.running ? "● 急救中" : "○ 待命";
   document.getElementById("hudCycle").textContent = state.cycle;
   document.getElementById("hudRhythm").textContent = state.currentRhythm || "未評估";
 
@@ -1130,6 +1173,11 @@ function updateUI() {
     document.getElementById("pauseBtnText").textContent = "⏸ 暫停壓胸";
     document.getElementById("pauseBtnSub").textContent = "臨時中斷";
   }
+
+  const shockAdv = document.getElementById("shockAdvisory");
+  const defibBtn = document.getElementById("defibBtn");
+  shockAdv.classList.toggle("show", state.shockRecommended && !ended);
+  defibBtn.classList.toggle("btn-defib-recommend", state.shockRecommended && !ended);
 
   const rp = document.getElementById("rhythmPanel");
   if (!state.waitingRhythm) rp.classList.remove("check-due", "check-overtime");
