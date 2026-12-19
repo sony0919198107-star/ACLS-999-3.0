@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>999 急救即時紀錄與品管系統 v3.5｜曾妍鳳 專科護理師（版權所有・禁止轉用）</title>
+<title>999 急救即時紀錄與品管系統 v3.8｜曾妍鳳 專科護理師（版權所有・禁止轉用）</title>
 <meta name="theme-color" content="#102f4a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -273,7 +273,7 @@ button:disabled{opacity:.36;cursor:not-allowed}
   </div>
   <div class="hud-tools">
     <button type="button" class="hud-btn on" id="soundBtn" onclick="toggleSound()">🔔 提示音 ON</button>
-    <button type="button" class="hud-btn" id="testBtn" onclick="toggleTestMode()">🧪 測試(10s)</button>
+    <button type="button" class="hud-btn" id="testBtn" onclick="toggleTestMode()">🧪 測試(15s)</button>
   </div>
 </header>
 
@@ -600,6 +600,15 @@ button:disabled{opacity:.36;cursor:not-allowed}
   window.addEventListener("DOMContentLoaded", () => { verifyIntegrity(); setInterval(verifyIntegrity, 3000); });
 })();
 
+/* ==================== 誤關視窗／誤按重整防呆保護 ==================== */
+window.addEventListener("beforeunload", function(e){
+  if (state.started && state.running && !state.rosced && !state.endReason) {
+    e.preventDefault();
+    e.returnValue = "急救紀錄進行中，確定要離開或重新整理頁面嗎？";
+    return e.returnValue;
+  }
+});
+
 const RHYTHMS = {
   VF: { label: "VF", zh: "心室顫動" },
   pVT: { label: "pVT", zh: "無脈搏心室頻脈" },
@@ -624,7 +633,10 @@ let ticker = null, audioCtx = null, userEditedPreTime = false;
 const pad = n => String(n).padStart(2, "0");
 const fmtSec = s => { s = Math.max(0, Math.floor(s)); return `${pad(Math.floor(s/60))}:${pad(s%60)}`; };
 const nowClock = () => new Date().toLocaleTimeString("zh-TW", { hour12: false });
-const cycleDur = () => state.testMode ? 10 : 120;
+
+/* 測試模式：CPR 循環與 Epinephrine 間隔同步縮短為 15 秒 */
+const cycleDur = () => state.testMode ? 15 : 120;
+const epiDur = () => state.testMode ? 15 : state.epiIntervalMin * 60;
 
 /* 完整清除 Emoji 與幾何／控制符號（包含 ⏸ U+23F8、▶ U+25B6、■ U+25A0 等） */
 function stripEmojiForHIS(str) {
@@ -649,12 +661,15 @@ function setNoteStyle(style) {
   document.getElementById("ns-para").classList.toggle("active", style === "para");
 }
 
-/* 擴充 playBeep，支援指定波形 (sine / triangle / square) 區分不同提示音 */
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+}
+
 function playBeep(freq = 920, dur = 0.22, vol = 0.85, type = "triangle") {
   if (!state.soundOn) return;
   try {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    ensureAudio();
     const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
     osc.type = type;
     osc.frequency.value = freq;
@@ -677,9 +692,13 @@ function toggleTestMode() {
   if (state.started) { alert("急救進行中無法切換測試模式"); return; }
   state.testMode = !state.testMode;
   const b = document.getElementById("testBtn");
-  b.textContent = state.testMode ? "🧪 測試 10s ON" : "🧪 測試(10s)";
+  b.textContent = state.testMode ? "🧪 測試 15s ON" : "🧪 測試(15s)";
   b.classList.toggle("test-on", state.testMode);
   document.getElementById("cycleCountdown").textContent = fmtSec(cycleDur());
+  document.getElementById("epiClock").textContent = fmtSec(epiDur());
+  document.getElementById("epiSubLabel").textContent = state.testMode
+    ? "🧪 測試模式：給藥間隔 15 秒"
+    : `設定間隔：${state.epiIntervalMin} 分鐘`;
 }
 
 setInterval(() => {
@@ -730,6 +749,7 @@ function undoEvent(id) {
 
 function startCPR() {
   if (state.started) return;
+  ensureAudio();
   if (state.soundOn) playBeep(880, 0.12, 0.5, "sine");
 
   const now = Date.now();
@@ -899,11 +919,15 @@ function setEpiInterval(m) {
   state.epiIntervalMin = m;
   state.lastEpiBeepSec = null;
   [3, 4, 5].forEach(x => document.getElementById("int" + x).classList.toggle("active", x === m));
+  document.getElementById("epiSubLabel").textContent = state.testMode
+    ? "🧪 測試模式：給藥間隔 15 秒"
+    : `設定間隔：${m} 分鐘`;
   updateTimers();
 }
 
 function recordEpinephrine() {
   if (!state.started || state.rosced || state.endReason || state.epiLock) return;
+  ensureAudio();
   state.epiLock = true;
   state.epiCount++;
   state.lastEpiTs = Date.now();
@@ -995,6 +1019,9 @@ function resetAll() {
   setDrugRoute("IV");
   setNoteStyle("list");
   setRightView("chrono");
+  document.getElementById("epiSubLabel").textContent = state.testMode
+    ? "🧪 測試模式：給藥間隔 15 秒"
+    : "設定間隔：3 分鐘";
   updateUI();
 }
 
@@ -1013,6 +1040,20 @@ function updateTimers() {
   document.getElementById("cycleCountdown").textContent = fmtSec(remain);
   document.getElementById("cycleProgress").style.width = (state.started ? Math.min(100, (cElapsed / dur) * 100) : 0) + "%";
 
+  /* 動態更新「下一次心律評估」實際時鐘 */
+  const nextCheckEl = document.getElementById("nextCheckLabel");
+  if (!state.started || state.rosced || state.endReason) {
+    nextCheckEl.textContent = "下一次心律評估：--:--";
+  } else if (state.waitingRhythm) {
+    nextCheckEl.textContent = "下一次心律評估：請立即評估心律";
+  } else if (state.manualPaused) {
+    nextCheckEl.textContent = "下一次心律評估：暫停計時中";
+  } else {
+    const nextCheckTs = state.cycleStartTs + state.manualPausedTotalMsInCycle + dur * 1000;
+    const nextClock = new Date(nextCheckTs).toLocaleTimeString("zh-TW", { hour12: false });
+    nextCheckEl.textContent = `下一次心律評估：${nextClock}`;
+  }
+
   cprBox.className = "pacing-box cpr-box";
   if (state.waitingRhythm) {
     cprBox.classList.add("waiting");
@@ -1030,6 +1071,7 @@ function updateTimers() {
     cprBox.classList.add("warning10");
     document.getElementById("cprSubStatus").textContent = "倒數警示";
     document.getElementById("cycleHint").textContent = `🔔 剩餘 ${remain} 秒！準備換手與評估心律`;
+    /* 壓胸節律：每 1 秒單響（嘟—嘟—嘟） */
     if (state.lastBeepSec !== remain) {
       state.lastBeepSec = remain;
       const pitch = remain <= 3 ? 620 : 520;
@@ -1043,14 +1085,14 @@ function updateTimers() {
     document.getElementById("cprSubStatus").textContent = state.started ? "已結束" : "等待啟動";
   }
 
-  /* Epinephrine 倒數 10 秒逐秒提示音 + 時間到雙響提醒 */
+  /* Epinephrine 給藥節律：每 2 秒快速雙連音（10, 8, 6, 4, 2s：嗶嗶—空拍—嗶嗶），0 秒三連音 */
   const epiBox = document.getElementById("epiBox");
   epiBox.className = "pacing-box epi-box";
+  const target = epiDur();
   if (state.epiCount === 0 || !state.lastEpiTs || !state.running) {
-    document.getElementById("epiClock").textContent = fmtSec(state.epiIntervalMin * 60);
+    document.getElementById("epiClock").textContent = fmtSec(target);
     document.getElementById("epiProgress").style.width = "0%";
   } else {
-    const target = state.epiIntervalMin * 60;
     const eElapsed = Math.floor((Date.now() - state.lastEpiTs) / 1000);
     const eRemain = target - eElapsed;
     document.getElementById("epiProgress").style.width = Math.min(100, (eElapsed / target) * 100) + "%";
@@ -1061,11 +1103,10 @@ function updateTimers() {
       epiBox.classList.add("warning10");
       document.getElementById("epiClock").textContent = fmtSec(eRemain);
       document.getElementById("epiHint").textContent = `🔔 倒數 ${eRemain} 秒！請預備抽取 Epinephrine`;
-      if (state.lastEpiBeepSec !== eRemain) {
+      if (eRemain % 2 === 0 && state.lastEpiBeepSec !== eRemain) {
         state.lastEpiBeepSec = eRemain;
-        const epiPitch = eRemain <= 3 ? 880 : 720;
-        const epiDur = eRemain <= 3 ? 0.16 : 0.12;
-        playBeep(epiPitch, epiDur, 0.80, "triangle");
+        playBeep(780, 0.09, 0.78, "triangle");
+        setTimeout(() => playBeep(980, 0.11, 0.82, "triangle"), 115);
       }
     } else {
       epiBox.classList.add("due");
@@ -1074,8 +1115,9 @@ function updateTimers() {
       const overSec = Math.abs(eRemain);
       if ((overSec === 0 || overSec % 30 === 0) && state.lastEpiBeepSec !== eRemain) {
         state.lastEpiBeepSec = eRemain;
-        playBeep(1280, 0.22, 0.9, "triangle");
-        setTimeout(() => playBeep(1480, 0.28, 0.9, "triangle"), 240);
+        playBeep(1180, 0.13, 0.88, "triangle");
+        setTimeout(() => playBeep(1380, 0.13, 0.90, "triangle"), 150);
+        setTimeout(() => playBeep(1580, 0.24, 0.92, "triangle"), 300);
       }
     }
   }
